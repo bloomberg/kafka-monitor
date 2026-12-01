@@ -40,4 +40,11 @@ public interface KMBaseConsumer {
 
   void updateLastCommit();
 
+  /**
+   * Interrupts a blocking {@link #receive()} from another thread, so that a stopping service does not wait for the
+   * next record.  This method must be thread safe.
+   */
+  default void wakeup() {
+  }
+
 }

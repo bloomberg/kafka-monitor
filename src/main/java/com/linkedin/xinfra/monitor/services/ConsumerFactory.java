@@ -23,6 +23,14 @@ public interface ConsumerFactory {
 
   KMBaseConsumer baseConsumer();
 
+  /**
+   * Returns a consumer that has not been used yet.  ConsumeService calls this on every start(), because stop() closes
+   * the consumer.  The default returns {@link #baseConsumer()}, which supports only one start().
+   */
+  default KMBaseConsumer createConsumer() throws Exception {
+    return baseConsumer();
+  }
+
   String topic();
 
   int latencyPercentileMaxMs();
