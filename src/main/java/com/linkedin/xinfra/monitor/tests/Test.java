@@ -14,6 +14,7 @@ import com.linkedin.xinfra.monitor.apps.App;
 /**
  * @deprecated This interface has been deprecated and will be removed in a future release. Please use com.linkedin.kmf.apps.App instead.
  */
+@Deprecated
 public interface Test extends App {
 
 }
