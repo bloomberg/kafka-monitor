@@ -28,6 +28,9 @@ import org.slf4j.LoggerFactory;
 
 public class ConsumerFactoryImpl implements ConsumerFactory {
   private final KMBaseConsumer _baseConsumer;
+  private final String _consumerClassName;
+  private final Properties _consumerProps;
+  private boolean _baseConsumerUsed;
   private final String _topic;
   private static final String FALSE = "false";
   private final int _latencyPercentileMaxMs;
@@ -81,15 +84,21 @@ public class ConsumerFactoryImpl implements ConsumerFactory {
       props.forEach(consumerProps::putIfAbsent);
     }
 
-    java.lang.reflect.Constructor<?> constructor = adminClientConstructorIfExists(consumerClassName);
+    _consumerClassName = consumerClassName;
+    _consumerProps = consumerProps;
+    _baseConsumer = newConsumer();
+  }
+
+  private KMBaseConsumer newConsumer() throws Exception {
+    Properties consumerProps = new Properties();
+    consumerProps.putAll(_consumerProps);
+    java.lang.reflect.Constructor<?> constructor = adminClientConstructorIfExists(_consumerClassName);
     if (constructor != null) {
-      _baseConsumer = (KMBaseConsumer) constructor
-          .newInstance(_topic, consumerProps, adminClient());
-    } else {
-      _baseConsumer = (KMBaseConsumer) Class.forName(consumerClassName)
-          .getConstructor(String.class, Properties.class)
-          .newInstance(_topic, consumerProps);
+      return (KMBaseConsumer) constructor.newInstance(_topic, consumerProps, adminClient());
     }
+    return (KMBaseConsumer) Class.forName(_consumerClassName)
+        .getConstructor(String.class, Properties.class)
+        .newInstance(_topic, consumerProps);
   }
 
   private static java.lang.reflect.Constructor<?> adminClientConstructorIfExists(String consumerClassName)
@@ -118,6 +127,15 @@ public class ConsumerFactoryImpl implements ConsumerFactory {
   @Override
   public KMBaseConsumer baseConsumer() {
     return _baseConsumer;
+  }
+
+  @Override
+  public synchronized KMBaseConsumer createConsumer() throws Exception {
+    if (!_baseConsumerUsed) {
+      _baseConsumerUsed = true;
+      return _baseConsumer;
+    }
+    return newConsumer();
   }
 
   @Override
