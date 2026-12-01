@@ -10,6 +10,7 @@
 
 package com.linkedin.xinfra.monitor.services;
 
+import com.linkedin.xinfra.monitor.common.Utils;
 import com.linkedin.xinfra.monitor.consumer.KMBaseConsumer;
 import com.linkedin.xinfra.monitor.consumer.NewConsumer;
 import com.linkedin.xinfra.monitor.services.configs.CommonServiceConfig;
@@ -77,9 +78,8 @@ public class ConsumerFactoryImpl implements ConsumerFactory {
     /* Assign config specified for consumer. This has the highest priority. */
     consumerProps.putAll(consumerPropsOverride);
 
-    if (props.containsKey(ConsumeServiceConfig.CONSUMER_PROPS_CONFIG)) {
-      props.forEach(consumerProps::putIfAbsent);
-    }
+    /* Fill in the remaining keys, such as security settings, from the service config. */
+    Utils.putAllIfAbsent(consumerProps, props);
 
     java.lang.reflect.Constructor<?> constructor = adminClientConstructorIfExists(consumerClassName);
     if (constructor != null) {

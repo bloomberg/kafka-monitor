@@ -46,7 +46,7 @@ public class OffsetCommitServiceFactory implements ServiceFactory {
     LOGGER.info("Creating OffsetCommitService...");
     AdminClient adminClient = AdminClient.create(_properties);
 
-    Properties preparedProps = this.prepareConfigs(_properties);
+    Properties preparedProps = prepareConfigs(_properties, _serviceName);
     ConsumerConfig consumerConfig = new ConsumerConfig(preparedProps);
     LOGGER.info("OffsetCommitServiceFactory consumer config {}", Utils.prettyPrint(consumerConfig.values()));
 
@@ -59,14 +59,14 @@ public class OffsetCommitServiceFactory implements ServiceFactory {
    * @return Properties
    */
   @SuppressWarnings("unchecked")
-  private Properties prepareConfigs(Map<String, Object> props) {
+  static Properties prepareConfigs(Map<String, Object> props, String serviceName) {
 
     String zkConnect = (String) props.get(CommonServiceConfig.ZOOKEEPER_CONNECT_CONFIG);
     String brokerList = (String) props.get(CommonServiceConfig.BOOTSTRAP_SERVERS_CONFIG);
 
     Properties consumerProps = new Properties();
     consumerProps.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, XinfraMonitorConstants.FALSE);
-    consumerProps.put(ConsumerConfig.CLIENT_ID_CONFIG, XinfraMonitorConstants.XINFRA_MONITOR_PREFIX + _serviceName);
+    consumerProps.put(ConsumerConfig.CLIENT_ID_CONFIG, XinfraMonitorConstants.XINFRA_MONITOR_PREFIX + serviceName);
     consumerProps.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, ByteArrayDeserializer.class.getName());
     consumerProps.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, ByteArrayDeserializer.class.getName());
     consumerProps.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, brokerList);
@@ -78,6 +78,8 @@ public class OffsetCommitServiceFactory implements ServiceFactory {
         consumerProps.put(entry.getKey(), entry.getValue());
       }
     }
+    // Fill in the remaining keys, such as security settings, from the service config.
+    Utils.putAllIfAbsent(consumerProps, props);
 
     return consumerProps;
   }
