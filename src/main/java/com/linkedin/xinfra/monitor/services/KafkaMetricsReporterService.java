@@ -49,7 +49,7 @@ public class KafkaMetricsReporterService implements Service {
     _reportIntervalSec = config.getInt(KafkaMetricsReporterServiceConfig.REPORT_INTERVAL_SEC_CONFIG);
     _executor = Executors.newSingleThreadScheduledExecutor();
     _brokerList = config.getString(KafkaMetricsReporterServiceConfig.BOOTSTRAP_SERVERS_CONFIG);
-    initializeProducer();
+    initializeProducer(props);
     _topic = config.getString(KafkaMetricsReporterServiceConfig.TOPIC_CONFIG);
     Integer rf = config.getInt(KafkaMetricsReporterServiceConfig.TOPIC_REPLICATION_FACTOR);
     Utils.createTopicIfNotExists(
@@ -97,7 +97,11 @@ public class KafkaMetricsReporterService implements Service {
   }
 
 
-  private void initializeProducer() {
+  private void initializeProducer(Map<String, Object> props) {
+    _producer = new KafkaProducer<>(producerProps(_brokerList, props));
+  }
+
+  static Properties producerProps(String brokerList, Map<String, Object> props) {
     Properties producerProps = new Properties();
     producerProps.put(ProducerConfig.ACKS_CONFIG, "-1");
     producerProps.put(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, "20000");
@@ -107,8 +111,10 @@ public class KafkaMetricsReporterService implements Service {
     producerProps.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, "org.apache.kafka.common.serialization.StringSerializer");
     producerProps.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, "org.apache.kafka.common.serialization.StringSerializer");
     producerProps.put(ProducerConfig.CLIENT_ID_CONFIG, METRICS_PRODUCER_ID);
-    producerProps.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, _brokerList);
-    _producer = new KafkaProducer<>(producerProps);
+    producerProps.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, brokerList);
+    // Fill in the remaining keys, such as security settings, from the service config.
+    Utils.putAllIfAbsent(producerProps, props);
+    return producerProps;
   }
 
   private void reportMetrics() {

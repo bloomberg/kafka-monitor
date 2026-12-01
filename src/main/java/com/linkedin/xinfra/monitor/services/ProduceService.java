@@ -74,12 +74,14 @@ public class ProduceService extends AbstractService {
   private final String _producerClassName;
   private final int _threadsNum;
   private final AdminClient _adminClient;
+  private final Map<String, Object> _props;
   private static final String KEY_SERIALIZER_CLASS = "org.apache.kafka.common.serialization.StringSerializer";
 
   public ProduceService(Map<String, Object> props, String name) throws Exception {
     // TODO: Make values of below fields come from configs
     super(10, Duration.ofMinutes(1));
     _name = name;
+    _props = props;
     ProduceServiceConfig config = new ProduceServiceConfig(props);
     _brokerList = config.getString(ProduceServiceConfig.BOOTSTRAP_SERVERS_CONFIG);
     String producerClass = config.getString(ProduceServiceConfig.PRODUCER_CLASS_CONFIG);
@@ -145,10 +147,8 @@ public class ProduceService extends AbstractService {
     producerProps.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, _brokerList);
     // Assign config specified for producer. This has the highest priority.
     producerProps.putAll(_producerPropsOverride);
-
-    if (props.containsKey(ProduceServiceConfig.PRODUCER_PROPS_CONFIG)) {
-      props.forEach(producerProps::putIfAbsent);
-    }
+    // Fill in the remaining keys, such as security settings, from the service config.
+    Utils.putAllIfAbsent(producerProps, props);
 
     _producer = (KMBaseProducer) Class.forName(_producerClassName).getConstructor(Properties.class).newInstance(producerProps);
     LOG.info("{}/ProduceService is initialized.", _name);
@@ -288,7 +288,7 @@ public class ProduceService extends AbstractService {
         }
         _producer.close();
         try {
-          initializeProducer(new HashMap<>());
+          initializeProducer(_props);
         } catch (Exception e) {
           LOG.error("Failed to restart producer.", e);
           throw new IllegalStateException(e);
