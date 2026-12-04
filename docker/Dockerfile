@@ -11,9 +11,9 @@
 # limitations under the License.
 
 
-FROM anapsix/alpine-java
+FROM eclipse-temurin:17-jre@sha256:ee4019bdd2e65cdb65ce07e5bbeea8f0f986324d5d2829962661bbb6270654ad
 
-MAINTAINER coffeepac@gmail.com
+LABEL org.opencontainers.image.source="https://github.com/bloomberg/kafka-monitor"
 
 WORKDIR /opt/kafka-monitor
 ADD build/ build/

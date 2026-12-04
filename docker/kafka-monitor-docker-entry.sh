@@ -16,12 +16,13 @@
 set -x
 
 # SIGTERM-handler
-trap 'pkill java; exit 130' SIGINT
-trap 'pkill java; exit 143' SIGTERM
+trap 'kill "$MONITOR_PID"; exit 130' SIGINT
+trap 'kill "$MONITOR_PID"; exit 143' SIGTERM
 
 #  wait for DNS services to be available
 sleep 10
 
 bin/xinfra-monitor-start.sh config/xinfra-monitor.properties &
+MONITOR_PID=$!
 
-wait $!
+wait "$MONITOR_PID"
