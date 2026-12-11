@@ -123,7 +123,7 @@ public class Utils {
   }
 
   /**
-   * Read number of partitions for the given topic on the specified ZooKeeper
+   * Read number of partitions for the given topic
    * @param adminClient AdminClient object initialized.
    * @param topic topic name.
    * @return the number of partitions of the given topic

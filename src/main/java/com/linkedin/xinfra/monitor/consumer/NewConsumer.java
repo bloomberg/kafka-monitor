@@ -89,6 +89,11 @@ public class NewConsumer implements KMBaseConsumer {
   }
 
   @Override
+  public void wakeup() {
+    _consumer.wakeup();
+  }
+
+  @Override
   public void close() {
     _consumer.close();
   }

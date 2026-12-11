@@ -36,7 +36,7 @@ public class KafkaMetricsReporterService implements Service {
   private final String _name;
   private final List<String> _metricsNames;
   private final int _reportIntervalSec;
-  private final ScheduledExecutorService _executor;
+  private volatile ScheduledExecutorService _executor;
   private KafkaProducer<String, String> _producer;
   private final String _brokerList;
   private final String _topic;
@@ -47,7 +47,6 @@ public class KafkaMetricsReporterService implements Service {
     KafkaMetricsReporterServiceConfig config = new KafkaMetricsReporterServiceConfig(props);
     _metricsNames = config.getList(KafkaMetricsReporterServiceConfig.REPORT_METRICS_CONFIG);
     _reportIntervalSec = config.getInt(KafkaMetricsReporterServiceConfig.REPORT_INTERVAL_SEC_CONFIG);
-    _executor = Executors.newSingleThreadScheduledExecutor();
     _brokerList = config.getString(KafkaMetricsReporterServiceConfig.BOOTSTRAP_SERVERS_CONFIG);
     initializeProducer(props);
     _topic = config.getString(KafkaMetricsReporterServiceConfig.TOPIC_CONFIG);
@@ -64,6 +63,11 @@ public class KafkaMetricsReporterService implements Service {
 
   @Override
   public synchronized void start() {
+    if (isRunning()) {
+      return;
+    }
+    _executor = Executors.newSingleThreadScheduledExecutor();
+    initializeProducer();
     _executor.scheduleAtFixedRate(() -> {
       try {
         reportMetrics();
@@ -76,6 +80,9 @@ public class KafkaMetricsReporterService implements Service {
 
   @Override
   public synchronized void stop() {
+    if (!isRunning()) {
+      return;
+    }
     _executor.shutdown();
     _producer.close();
     LOGGER.info("{}/KafkaMetricsReporterService stopped.", _name);
@@ -83,11 +90,15 @@ public class KafkaMetricsReporterService implements Service {
 
   @Override
   public boolean isRunning() {
-    return !_executor.isShutdown();
+    ScheduledExecutorService executor = _executor;
+    return executor != null && !executor.isShutdown();
   }
 
   @Override
   public void awaitShutdown(long timeout, TimeUnit timeUnit) {
+    if (_executor == null) {
+      return;
+    }
     try {
       _executor.awaitTermination(Integer.MAX_VALUE, TimeUnit.MILLISECONDS);
     } catch (InterruptedException e) {

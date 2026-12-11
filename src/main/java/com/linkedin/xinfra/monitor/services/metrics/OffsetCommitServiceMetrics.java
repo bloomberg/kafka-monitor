@@ -69,11 +69,11 @@ public class OffsetCommitServiceMetrics extends XinfraMonitorMetrics {
             .get(metrics.metricName(FAILURE_RATE_METRIC, METRIC_GROUP_NAME, tags))
             .metricValue();
 
-        if (new Double(offsetCommitSuccessRate).isNaN()) {
+        if (Double.isNaN(offsetCommitSuccessRate)) {
           offsetCommitSuccessRate = 0;
         }
 
-        if (new Double(offsetCommitFailureRate).isNaN()) {
+        if (Double.isNaN(offsetCommitFailureRate)) {
           offsetCommitFailureRate = 0;
         }
 

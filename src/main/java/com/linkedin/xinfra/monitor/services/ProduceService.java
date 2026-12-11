@@ -50,15 +50,14 @@ import org.slf4j.LoggerFactory;
 public class ProduceService extends AbstractService {
   private static final Logger LOG = LoggerFactory.getLogger(ProduceService.class);
   private static final String[] NON_OVERRIDABLE_PROPERTIES = new String[]{
-    ProduceServiceConfig.BOOTSTRAP_SERVERS_CONFIG,
-    ProduceServiceConfig.ZOOKEEPER_CONNECT_CONFIG
+    ProduceServiceConfig.BOOTSTRAP_SERVERS_CONFIG
   };
   private final String _name;
   private final ProduceMetrics _sensors;
   private KMBaseProducer _producer;
   private final KMPartitioner _partitioner;
-  private ScheduledExecutorService _produceExecutor;
-  private final ScheduledExecutorService _handleNewPartitionsExecutor;
+  private volatile ScheduledExecutorService _produceExecutor;
+  private volatile ScheduledExecutorService _handleNewPartitionsExecutor;
   private final int _produceDelayMs;
   private final boolean _sync;
   /** This can be updated while running when new partitions are added to the monitor topic. */
@@ -116,11 +115,6 @@ public class ProduceService extends AbstractService {
       _producerClassName = producerClass;
     }
 
-    initializeProducer(props);
-
-    _produceExecutor = Executors.newScheduledThreadPool(_threadsNum, new ProduceServiceThreadFactory());
-    _handleNewPartitionsExecutor = Executors.newSingleThreadScheduledExecutor(new HandleNewPartitionsThreadFactory());
-
     MetricConfig metricConfig = new MetricConfig().samples(60).timeWindow(1000, TimeUnit.MILLISECONDS);
     List<MetricsReporter> reporters = new ArrayList<>();
     reporters.add(new JmxReporter(JMX_PREFIX));
@@ -157,6 +151,14 @@ public class ProduceService extends AbstractService {
   @Override
   public synchronized void start() {
     if (_running.compareAndSet(false, true)) {
+      try {
+        initializeProducer(_props);
+      } catch (Exception e) {
+        _running.set(false);
+        throw new IllegalStateException(_name + "/ProduceService failed to create the producer", e);
+      }
+      _produceExecutor = Executors.newScheduledThreadPool(_threadsNum, new ProduceServiceThreadFactory());
+      _handleNewPartitionsExecutor = Executors.newSingleThreadScheduledExecutor(new HandleNewPartitionsThreadFactory());
       TopicDescription topicDescription = getTopicDescription(_adminClient, _topic);
       int partitionNum = topicDescription.partitions().size();
       initializeStateForPartitions(partitionNum);
@@ -207,6 +209,9 @@ public class ProduceService extends AbstractService {
 
   @Override
   public void awaitShutdown(long timeout, TimeUnit unit) {
+    if (_produceExecutor == null) {
+      return;
+    }
     try {
       _produceExecutor.awaitTermination(Integer.MAX_VALUE, TimeUnit.MILLISECONDS);
       _handleNewPartitionsExecutor.awaitTermination(Integer.MAX_VALUE, TimeUnit.MILLISECONDS);
@@ -219,7 +224,8 @@ public class ProduceService extends AbstractService {
 
   @Override
   public boolean isRunning() {
-    return _running.get() && !_handleNewPartitionsExecutor.isShutdown();
+    ScheduledExecutorService executor = _handleNewPartitionsExecutor;
+    return _running.get() && executor != null && !executor.isShutdown();
   }
 
   /**
