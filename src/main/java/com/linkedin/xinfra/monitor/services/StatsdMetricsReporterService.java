@@ -107,8 +107,18 @@ public class StatsdMetricsReporterService implements Service {
 
       for (MbeanAttributeValue attributeValue: attributeValues) {
         final String statsdMetricName = generateStatsdMetricName(attributeValue.mbean(), attributeValue.attribute());
-        _statsdClient.recordGaugeValue(statsdMetricName, new Double(attributeValue.value()).longValue());
+        recordGauge(_statsdClient, statsdMetricName, attributeValue.value());
       }
+    }
+  }
+
+  /**
+   * Sends the value as a double, so that gauges between 0 and 1, such as availability, keep their fraction.
+   * Skips NaN and infinite values, for example an average with no samples, because StatsD cannot parse them.
+   */
+  static void recordGauge(StatsDClient statsdClient, String metricName, double value) {
+    if (Double.isFinite(value)) {
+      statsdClient.recordGaugeValue(metricName, value);
     }
   }
 }
