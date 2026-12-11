@@ -7,7 +7,7 @@ project:
     - Bloomberg
     - LinkedIn
   license: Apache-2.0
-  copyright: Bloomberg LP
+  copyright: Bloomberg Finance L.P.
 
 release:
   github:

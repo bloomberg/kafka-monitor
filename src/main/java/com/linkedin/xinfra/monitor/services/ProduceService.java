@@ -127,6 +127,12 @@ public class ProduceService extends AbstractService {
   }
 
   private void initializeProducer(Map<String, Object> props) throws Exception {
+    Properties producerProps = producerProps(props);
+    _producer = (KMBaseProducer) Class.forName(_producerClassName).getConstructor(Properties.class).newInstance(producerProps);
+    LOG.info("{}/ProduceService is initialized.", _name);
+  }
+
+  Properties producerProps(Map<String, Object> props) {
     Properties producerProps = new Properties();
     // Assign default config. This has the lowest priority.
     producerProps.put(ProducerConfig.ACKS_CONFIG, "-1");
@@ -141,13 +147,9 @@ public class ProduceService extends AbstractService {
     producerProps.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, _brokerList);
     // Assign config specified for producer. This has the highest priority.
     producerProps.putAll(_producerPropsOverride);
-
-    if (props.containsKey(ProduceServiceConfig.PRODUCER_PROPS_CONFIG)) {
-      props.forEach(producerProps::putIfAbsent);
-    }
-
-    _producer = (KMBaseProducer) Class.forName(_producerClassName).getConstructor(Properties.class).newInstance(producerProps);
-    LOG.info("{}/ProduceService is initialized.", _name);
+    // Fill in the remaining keys, such as security settings, from the service config.
+    Utils.putAllIfAbsent(producerProps, props);
+    return producerProps;
   }
 
   @Override
@@ -296,7 +298,7 @@ public class ProduceService extends AbstractService {
         }
         _producer.close();
         try {
-          initializeProducer(new HashMap<>());
+          initializeProducer(_props);
         } catch (Exception e) {
           LOG.error("Failed to restart producer.", e);
           throw new IllegalStateException(e);

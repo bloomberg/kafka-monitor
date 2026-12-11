@@ -263,6 +263,20 @@ public class Utils {
     return values;
   }
 
+  /**
+   * Copies the top-level service properties into the properties of a Kafka client. Keys that the client properties
+   * already set are kept. This passes shared settings, such as security.protocol and ssl.*, to every client.
+   * @param clientProps properties of the Kafka client
+   * @param serviceProps top-level properties of the service
+   */
+  public static void putAllIfAbsent(Properties clientProps, Map<?, ?> serviceProps) {
+    serviceProps.forEach((key, value) -> {
+      if (key != null && value != null) {
+        clientProps.putIfAbsent(key, value);
+      }
+    });
+  }
+
   public static void delay(Duration duration) {
     try {
       Thread.sleep(duration.toMillis());
