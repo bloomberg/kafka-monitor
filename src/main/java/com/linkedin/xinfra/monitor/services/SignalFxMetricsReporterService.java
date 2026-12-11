@@ -29,9 +29,12 @@ public class SignalFxMetricsReporterService implements Service {
   private final String _name;
   private final List<String> _metricNames;
   private final int _reportIntervalSec;
-  private final ScheduledExecutorService _executor;
+  private volatile ScheduledExecutorService _executor;
   private final MetricRegistry _metricRegistry;
-  private final SignalFxReporter _signalfxReporter;
+  private final SignalFxReporter.Builder _signalfxReporterBuilder;
+  private SignalFxReporter _signalfxReporter;
+  /** A stopped Dropwizard reporter cannot start again, so start() builds a new one. */
+  private boolean _signalfxReporterStopped;
 
   private final MetricMetadata _metricMetadata;
   private final Map<String, SettableDoubleGauge> _metricMap;
@@ -50,7 +53,6 @@ public class SignalFxMetricsReporterService implements Service {
       throw new IllegalArgumentException("SignalFx token is not configured");
     }
 
-    _executor = Executors.newSingleThreadScheduledExecutor();
     _metricRegistry = new MetricRegistry();
     _metricMap = new HashMap<String, SettableDoubleGauge>();
     _dimensionsMap = new HashMap<String, String>();
@@ -64,6 +66,7 @@ public class SignalFxMetricsReporterService implements Service {
     if (!StringUtils.isEmpty(signalfxUrl)) {
       sfxReportBuilder.setEndpoint(getSignalFxEndpoint(signalfxUrl));
     }
+    _signalfxReporterBuilder = sfxReportBuilder;
     _signalfxReporter = sfxReportBuilder.build();
 
     _metricMetadata = _signalfxReporter.getMetricMetadata();
@@ -71,6 +74,14 @@ public class SignalFxMetricsReporterService implements Service {
 
   @Override
   public synchronized void start() {
+    if (isRunning()) {
+      return;
+    }
+    _executor = Executors.newSingleThreadScheduledExecutor();
+    if (_signalfxReporterStopped) {
+      _signalfxReporter = _signalfxReporterBuilder.setMetricMetadata(_metricMetadata).build();
+      _signalfxReporterStopped = false;
+    }
     _signalfxReporter.start(_reportIntervalSec, TimeUnit.SECONDS);
     _executor.scheduleAtFixedRate(() -> {
       try {
@@ -84,18 +95,26 @@ public class SignalFxMetricsReporterService implements Service {
 
   @Override
   public synchronized void stop() {
+    if (!isRunning()) {
+      return;
+    }
     _executor.shutdown();
     _signalfxReporter.stop();
+    _signalfxReporterStopped = true;
     LOG.info("{}/SignalFxMetricsReporterService stopped", _name);
   }
 
   @Override
   public boolean isRunning() {
-    return !_executor.isShutdown();
+    ScheduledExecutorService executor = _executor;
+    return executor != null && !executor.isShutdown();
   }
 
   @Override
   public void awaitShutdown(long timeout, TimeUnit unit) {
+    if (_executor == null) {
+      return;
+    }
     try {
       _executor.awaitTermination(5, TimeUnit.MINUTES);
     } catch (InterruptedException e) {

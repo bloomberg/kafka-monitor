@@ -51,6 +51,7 @@ public class ConsumeServiceTest {
   private static final long FIRST_OFFSET = 2;
   private static final long SECOND_OFFSET = 3;
   private static Map<String, String> tags;
+  private ConsumerFactory _consumerFactory;
 
   @Test
   public void lifecycleTest() throws Exception {
@@ -69,6 +70,22 @@ public class ConsumeServiceTest {
     Assert.assertTrue(consumeService.isRunning());
 
     shutdownConsumeService(consumeService);
+  }
+
+  @Test
+  public void restartTest() throws Exception {
+    ConsumeService consumeService = consumeService();
+
+    consumeService.startConsumeThreadForTesting();
+    Assert.assertTrue(consumeService.isRunning());
+    shutdownConsumeService(consumeService);
+
+    /* A stopped service should start again with a new consumer */
+    consumeService.startConsumeThreadForTesting();
+    Assert.assertTrue(consumeService.isRunning());
+    shutdownConsumeService(consumeService);
+
+    Mockito.verify(_consumerFactory, Mockito.times(2)).createConsumer();
   }
 
   @Test
@@ -131,12 +148,13 @@ public class ConsumeServiceTest {
     LOG.info("Creating an instance of Consume Service for testing..");
 
     ConsumerFactory consumerFactory = Mockito.mock(ConsumerFactory.class);
+    _consumerFactory = consumerFactory;
     AdminClient adminClient = Mockito.mock(AdminClient.class);
     KMBaseConsumer kmBaseConsumer = Mockito.mock(KMBaseConsumer.class);
 
     Mockito.when(consumerFactory.adminClient()).thenReturn(adminClient);
     Mockito.when(consumerFactory.latencySlaMs()).thenReturn(20000);
-    Mockito.when(consumerFactory.baseConsumer()).thenReturn(kmBaseConsumer);
+    Mockito.when(consumerFactory.createConsumer()).thenReturn(kmBaseConsumer);
     Mockito.when(consumerFactory.topic()).thenReturn(TOPIC);
 
     /* LATENCY_PERCENTILE_MAX_MS_CONFIG, */
@@ -188,8 +206,8 @@ public class ConsumeServiceTest {
       }
     };
 
-    thread.start();
     consumeService.startConsumeThreadForTesting();
+    thread.start();
     Thread.sleep(100);
 
     consumeService.stop();
