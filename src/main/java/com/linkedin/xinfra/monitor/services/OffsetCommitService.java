@@ -66,7 +66,8 @@ public class OffsetCommitService implements Service {
   private static final Logger LOGGER = LoggerFactory.getLogger(OffsetCommitService.class);
   private static final String SERVICE_SUFFIX = "-consumer-offset-commit-service";
   private final AtomicBoolean _isRunning;
-  private final ScheduledExecutorService _scheduledExecutorService;
+  private volatile ScheduledExecutorService _scheduledExecutorService;
+  private final ThreadFactory _threadFactory;
   private final String _serviceName;
   private final AdminClient _adminClient;
   private final String _consumerGroup;
@@ -144,26 +145,23 @@ public class OffsetCommitService implements Service {
     _consumerNetworkClient = new ConsumerNetworkClient(logContext, kafkaClient, metadata, _time, retryBackoffMs,
         config.getInt(ConsumerConfig.REQUEST_TIMEOUT_MS_CONFIG), heartbeatIntervalMs);
 
-    ThreadFactory threadFactory = new ThreadFactory() {
+    _threadFactory = new ThreadFactory() {
       @Override
       public Thread newThread(Runnable runnable) {
         return new Thread(runnable, serviceName + SERVICE_SUFFIX);
       }
     };
-    _scheduledExecutorService = Executors.newSingleThreadScheduledExecutor(threadFactory);
 
     LOGGER.info("OffsetCommitService's ConsumerConfig - {}", Utils.prettyPrint(config.values()));
   }
 
   /**
-   * The start logic must only execute once.  If an error occurs then the implementer of this class must assume that
-   * stop() will be called to clean up.  This method must be thread safe and must assume that stop() may be called
-   * concurrently. This can happen if the monitoring application's life cycle is being managed by a container.  Start
-   * will only be called once.
+   * See {@link Service#start()}.
    */
   @Override
-  public void start() {
+  public synchronized void start() {
     if (_isRunning.compareAndSet(false, true)) {
+      _scheduledExecutorService = Executors.newSingleThreadScheduledExecutor(_threadFactory);
 
       Runnable runnable = new OffsetCommitServiceRunnable();
       _scheduledExecutorService.scheduleWithFixedDelay(runnable, 1, 2, TimeUnit.SECONDS);
@@ -249,7 +247,7 @@ public class OffsetCommitService implements Service {
    * Implementations must be non-blocking and should release the resources acquired by the service during start().
    */
   @Override
-  public void stop() {
+  public synchronized void stop() {
     if (_isRunning.compareAndSet(true, false)) {
       _scheduledExecutorService.shutdown();
     }
@@ -263,7 +261,8 @@ public class OffsetCommitService implements Service {
    */
   @Override
   public boolean isRunning() {
-    return _isRunning.get() && !_scheduledExecutorService.isShutdown();
+    ScheduledExecutorService executor = _scheduledExecutorService;
+    return _isRunning.get() && executor != null && !executor.isShutdown();
   }
 
   /**
@@ -271,6 +270,9 @@ public class OffsetCommitService implements Service {
    */
   @Override
   public void awaitShutdown(long timeout, TimeUnit unit) {
+    if (_scheduledExecutorService == null) {
+      return;
+    }
     try {
       _scheduledExecutorService.awaitTermination(timeout, unit);
     } catch (InterruptedException interruptedException) {

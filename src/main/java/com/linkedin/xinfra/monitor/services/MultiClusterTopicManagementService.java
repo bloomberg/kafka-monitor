@@ -84,7 +84,7 @@ public class MultiClusterTopicManagementService implements Service {
   private final Map<String, TopicManagementHelper> _topicManagementByCluster;
   private final int _rebalanceIntervalMs;
   private final long _preferredLeaderElectionIntervalMs;
-  private final ScheduledExecutorService _executor;
+  private volatile ScheduledExecutorService _executor;
 
   @SuppressWarnings("unchecked")
   public MultiClusterTopicManagementService(Map<String, Object> props, String serviceName) throws Exception {
@@ -98,8 +98,6 @@ public class MultiClusterTopicManagementService implements Service {
     _rebalanceIntervalMs = config.getInt(MultiClusterTopicManagementServiceConfig.REBALANCE_INTERVAL_MS_CONFIG);
     _preferredLeaderElectionIntervalMs =
         config.getLong(MultiClusterTopicManagementServiceConfig.PREFERRED_LEADER_ELECTION_CHECK_INTERVAL_MS_CONFIG);
-    _executor = Executors.newSingleThreadScheduledExecutor(
-      r -> new Thread(r, _serviceName + "-multi-cluster-topic-management-service"));
     _topicPartitionResult.complete(null);
   }
 
@@ -126,6 +124,8 @@ public class MultiClusterTopicManagementService implements Service {
   @Override
   public synchronized void start() {
     if (_isRunning.compareAndSet(false, true)) {
+      _executor = Executors.newSingleThreadScheduledExecutor(
+          r -> new Thread(r, _serviceName + "-multi-cluster-topic-management-service"));
       final long topicManagementProcedureInitialDelay = 0;
       _executor.scheduleWithFixedDelay(
               new TopicManagementRunnable(),
@@ -153,11 +153,15 @@ public class MultiClusterTopicManagementService implements Service {
 
   @Override
   public boolean isRunning() {
-    return _isRunning.get() && !_executor.isShutdown();
+    ScheduledExecutorService executor = _executor;
+    return _isRunning.get() && executor != null && !executor.isShutdown();
   }
 
   @Override
   public void awaitShutdown(long timeout, TimeUnit unit) {
+    if (_executor == null) {
+      return;
+    }
     try {
       _executor.awaitTermination(Integer.MAX_VALUE, TimeUnit.MILLISECONDS);
     } catch (InterruptedException e) {
@@ -240,7 +244,6 @@ public class MultiClusterTopicManagementService implements Service {
 
   @SuppressWarnings("FieldCanBeLocal")
   static class TopicManagementHelper {
-    private final String _zkConnect;
     private final int _replicationFactor;
     private final double _minPartitionsToBrokersRatio;
     private final int _minPartitionNum;
@@ -267,7 +270,6 @@ public class MultiClusterTopicManagementService implements Service {
       _topicAddPartitionEnabled = config.getBoolean(TopicManagementServiceConfig.TOPIC_ADD_PARTITION_ENABLED_CONFIG);
       _topicReassignPartitionAndElectLeaderEnabled = config.getBoolean(TopicManagementServiceConfig.TOPIC_REASSIGN_PARTITION_AND_ELECT_LEADER_ENABLED_CONFIG);
       _topic = config.getString(TopicManagementServiceConfig.TOPIC_CONFIG);
-      _zkConnect = config.getString(TopicManagementServiceConfig.ZOOKEEPER_CONNECT_CONFIG);
       _replicationFactor = config.getInt(TopicManagementServiceConfig.TOPIC_REPLICATION_FACTOR_CONFIG);
       _minPartitionsToBrokersRatio = config.getDouble(TopicManagementServiceConfig.PARTITIONS_TO_BROKERS_RATIO_CONFIG);
       _minPartitionNum = config.getInt(TopicManagementServiceConfig.MIN_PARTITION_NUM_CONFIG);
@@ -293,18 +295,18 @@ public class MultiClusterTopicManagementService implements Service {
     }
 
     private void logConfigurationValues() {
-      LOGGER.info("TopicManagementHelper for cluster with Zookeeper connect {} is configured with " +
+      LOGGER.info("TopicManagementHelper is configured with " +
               "[topic={}, topicCreationEnabled={}, topicAddPartitionEnabled={}, " +
               "topicReassignPartitionAndElectLeaderEnabled={}, minPartitionsToBrokersRatio={}, " +
-              "minPartitionNum={}]", _zkConnect, _topic, _topicCreationEnabled, _topicAddPartitionEnabled,
+              "minPartitionNum={}]", _topic, _topicCreationEnabled, _topicAddPartitionEnabled,
               _topicReassignPartitionAndElectLeaderEnabled, _minPartitionsToBrokersRatio, _minPartitionNum);
     }
 
     @SuppressWarnings("unchecked")
     void maybeCreateTopic() throws Exception {
       if (!_topicCreationEnabled) {
-        LOGGER.info("Topic creation is not enabled for {} in a cluster with Zookeeper URL {}. " +
-                "Refer to config: {}", _topic, _zkConnect, TopicManagementServiceConfig.TOPIC_CREATION_ENABLED_CONFIG);
+        LOGGER.info("Topic creation is not enabled for {}. " +
+                "Refer to config: {}", _topic, TopicManagementServiceConfig.TOPIC_CREATION_ENABLED_CONFIG);
         return;
       }
       NewTopic newTopic = new NewTopic(_topic, minPartitionNum(), (short) _replicationFactor);
@@ -325,8 +327,8 @@ public class MultiClusterTopicManagementService implements Service {
     void maybeAddPartitions(final int requiredMinPartitionNum)
             throws ExecutionException, InterruptedException, CancellationException, TimeoutException {
       if (!_topicAddPartitionEnabled) {
-        LOGGER.info("Adding partition to {} topic is not enabled in a cluster with Zookeeper URL {}. " +
-                "Refer to config: {}", _topic, _zkConnect, TopicManagementServiceConfig.TOPIC_ADD_PARTITION_ENABLED_CONFIG);
+        LOGGER.info("Adding partition to {} topic is not enabled. " +
+                "Refer to config: {}", _topic, TopicManagementServiceConfig.TOPIC_ADD_PARTITION_ENABLED_CONFIG);
         return;
       }
       Map<String, KafkaFuture<TopicDescription>> kafkaFutureMap =
@@ -433,8 +435,8 @@ public class MultiClusterTopicManagementService implements Service {
 
     void maybeReassignPartitionAndElectLeader() throws ExecutionException, InterruptedException, TimeoutException {
       if (!_topicReassignPartitionAndElectLeaderEnabled) {
-        LOGGER.info("Reassign partition and elect leader to {} topic is not enabled in a cluster with Zookeeper URL {}. " +
-                "Refer to config: {}", _topic, _zkConnect, TopicManagementServiceConfig.TOPIC_REASSIGN_PARTITION_AND_ELECT_LEADER_ENABLED_CONFIG);
+        LOGGER.info("Reassign partition and elect leader to {} topic is not enabled. " +
+                "Refer to config: {}", _topic, TopicManagementServiceConfig.TOPIC_REASSIGN_PARTITION_AND_ELECT_LEADER_ENABLED_CONFIG);
         return;
       }
       List<TopicPartitionInfo> partitionInfoList =

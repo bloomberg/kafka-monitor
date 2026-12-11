@@ -33,7 +33,7 @@ public class GraphiteMetricsReporterService implements Service {
   private final String _name;
   private final List<String> _metricNames;
   private final int _reportIntervalSec;
-  private final ScheduledExecutorService _executor;
+  private volatile ScheduledExecutorService _executor;
   private final GraphiteClient _graphiteClient;
   private final String _metricNamePrefix;
 
@@ -43,7 +43,6 @@ public class GraphiteMetricsReporterService implements Service {
     GraphiteMetricsReporterServiceConfig config = new GraphiteMetricsReporterServiceConfig(props);
     _metricNames = config.getList(GraphiteMetricsReporterServiceConfig.REPORT_METRICS_CONFIG);
     _reportIntervalSec = config.getInt(GraphiteMetricsReporterServiceConfig.REPORT_INTERVAL_SEC_CONFIG);
-    _executor = Executors.newSingleThreadScheduledExecutor();
     _metricNamePrefix = config.getString(GraphiteMetricsReporterServiceConfig.REPORT_GRAPHITE_PREFIX);
     _graphiteClient = GraphiteClientFactory.defaultGraphiteClient(
         config.getString(GraphiteMetricsReporterServiceConfig.REPORT_GRAPHITE_HOST),
@@ -52,6 +51,10 @@ public class GraphiteMetricsReporterService implements Service {
 
   @Override
   public synchronized void start() {
+    if (isRunning()) {
+      return;
+    }
+    _executor = Executors.newSingleThreadScheduledExecutor();
     _executor.scheduleAtFixedRate(new Runnable() {
       @Override
       public void run() {
@@ -69,17 +72,24 @@ public class GraphiteMetricsReporterService implements Service {
 
   @Override
   public synchronized void stop() {
+    if (!isRunning()) {
+      return;
+    }
     _executor.shutdown();
     LOG.info("{}/GraphiteMetricsReporterService stopped", _name);
   }
 
   @Override
   public boolean isRunning() {
-    return !_executor.isShutdown();
+    ScheduledExecutorService executor = _executor;
+    return executor != null && !executor.isShutdown();
   }
 
   @Override
   public void awaitShutdown(long timeout, TimeUnit unit) {
+    if (_executor == null) {
+      return;
+    }
     try {
       _executor.awaitTermination(Integer.MAX_VALUE, TimeUnit.MILLISECONDS);
     } catch (InterruptedException e) {

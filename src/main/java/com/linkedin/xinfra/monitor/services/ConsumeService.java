@@ -49,10 +49,11 @@ public class ConsumeService extends AbstractService {
   private static final long CONSUME_THREAD_SLEEP_MS = 100;
   private static Metrics metrics;
   private final AtomicBoolean _running;
-  private final KMBaseConsumer _baseConsumer;
+  private final ConsumerFactory _consumerFactory;
+  private volatile KMBaseConsumer _baseConsumer;
   private final int _latencySlaMs;
   private ConsumeMetrics _sensors;
-  private Thread _consumeThread;
+  private volatile Thread _consumeThread;
   private final AdminClient _adminClient;
   private CommitAvailabilityMetrics _commitAvailabilityMetrics;
   private CommitLatencyMetrics _commitLatencyMetrics;
@@ -82,7 +83,7 @@ public class ConsumeService extends AbstractService {
       throws ExecutionException, InterruptedException {
     // TODO: Make values of below fields come from configs
     super(10, Duration.ofMinutes(1));
-    _baseConsumer = consumerFactory.baseConsumer();
+    _consumerFactory = consumerFactory;
     _latencySlaMs = consumerFactory.latencySlaMs();
     _name = name;
     _adminClient = consumerFactory.adminClient();
@@ -103,17 +104,6 @@ public class ConsumeService extends AbstractService {
       _commitLatencyMetrics = new CommitLatencyMetrics(metrics, tags, consumerFactory.latencyPercentileMaxMs(),
           consumerFactory.latencyPercentileGranularityMs());
       _commitAvailabilityMetrics = new CommitAvailabilityMetrics(metrics, tags);
-      _consumeThread = new Thread(() -> {
-        try {
-          consume();
-        } catch (Exception e) {
-          LOG.error(name + "/ConsumeService failed", e);
-        }
-      }, name + " consume-service");
-      _consumeThread.setDaemon(true);
-      _consumeThread.setUncaughtExceptionHandler((t, e) -> {
-        LOG.error(name + "/ConsumeService error", e);
-      });
     });
 
     // In a blocking fashion, waits for this topicPartitionFuture to complete, and then returns its result.
@@ -131,6 +121,10 @@ public class ConsumeService extends AbstractService {
       try {
         record = _baseConsumer.receive();
       } catch (Exception e) {
+        if (!_running.get()) {
+          // stop() interrupted receive() with wakeup().
+          break;
+        }
         _sensors._consumeError.record();
         LOG.warn(_name + "/ConsumeService failed to receive record", e);
         /* Avoid busy while loop */
@@ -223,9 +217,40 @@ public class ConsumeService extends AbstractService {
     return metrics;
   }
 
+  /**
+   * Waits for the thread of the previous run to close its consumer, then starts a new thread with a new consumer.
+   */
+  private void startConsumeThread() {
+    Thread previousThread = _consumeThread;
+    if (previousThread != null) {
+      try {
+        previousThread.join();
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException(_name + "/ConsumeService interrupted while waiting for the previous consumer", e);
+      }
+    }
+    try {
+      _baseConsumer = _consumerFactory.createConsumer();
+    } catch (Exception e) {
+      throw new IllegalStateException(_name + "/ConsumeService failed to create the consumer", e);
+    }
+    Thread consumeThread = new Thread(() -> {
+      try {
+        consume();
+      } catch (Exception e) {
+        LOG.error(_name + "/ConsumeService failed", e);
+      }
+    }, _name + " consume-service");
+    consumeThread.setDaemon(true);
+    consumeThread.setUncaughtExceptionHandler((t, e) -> LOG.error(_name + "/ConsumeService error", e));
+    _consumeThread = consumeThread;
+    consumeThread.start();
+  }
+
   void startConsumeThreadForTesting() {
     if (_running.compareAndSet(false, true)) {
-      _consumeThread.start();
+      startConsumeThread();
       LOG.info("{}/ConsumeService started.", _name);
     }
   }
@@ -233,15 +258,22 @@ public class ConsumeService extends AbstractService {
   @Override
   public synchronized void start() {
     if (_running.compareAndSet(false, true)) {
-      _consumeThread.start();
+      try {
+        startConsumeThread();
+      } catch (RuntimeException e) {
+        _running.set(false);
+        throw e;
+      }
       LOG.info("{}/ConsumeService started.", _name);
 
-      TopicDescription topicDescription = getTopicDescription(_adminClient, _topic);
-      @SuppressWarnings("ConstantConditions")
-      double partitionCount = topicDescription.partitions().size();
-      metrics.sensor("topic-partitions").add(
-          new MetricName("topic-partitions-count", METRIC_GROUP_NAME, "The total number of partitions for the topic.",
-              tags), new CumulativeSum(partitionCount));
+      MetricName partitionCountMetric = new MetricName("topic-partitions-count", METRIC_GROUP_NAME,
+          "The total number of partitions for the topic.", tags);
+      if (metrics.metric(partitionCountMetric) == null) {
+        TopicDescription topicDescription = getTopicDescription(_adminClient, _topic);
+        @SuppressWarnings("ConstantConditions")
+        double partitionCount = topicDescription.partitions().size();
+        metrics.sensor("topic-partitions").add(partitionCountMetric, new CumulativeSum(partitionCount));
+      }
     }
   }
 
@@ -249,14 +281,22 @@ public class ConsumeService extends AbstractService {
   public synchronized void stop() {
     if (_running.compareAndSet(true, false)) {
       LOG.info("{}/ConsumeService stopping.", _name);
+      KMBaseConsumer consumer = _baseConsumer;
+      if (consumer != null) {
+        consumer.wakeup();
+      }
     }
   }
 
   @Override
   public void awaitShutdown(long timeout, TimeUnit unit) {
     LOG.info("{}/ConsumeService shutdown awaiting…", _name);
+    Thread consumeThread = _consumeThread;
+    if (consumeThread == null) {
+      return;
+    }
     try {
-      _consumeThread.join(unit.toMillis(timeout));
+      consumeThread.join(unit.toMillis(timeout));
     } catch (InterruptedException e) {
       LOG.error(_name + "/ConsumeService interrupted", e);
     }
@@ -265,7 +305,8 @@ public class ConsumeService extends AbstractService {
 
   @Override
   public boolean isRunning() {
-    return _running.get() && _consumeThread.isAlive();
+    Thread consumeThread = _consumeThread;
+    return _running.get() && consumeThread != null && consumeThread.isAlive();
   }
 
 }

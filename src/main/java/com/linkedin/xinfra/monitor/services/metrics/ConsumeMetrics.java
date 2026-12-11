@@ -79,9 +79,9 @@ public class ConsumeMetrics {
         double recordsLostRate = (double) metrics.metrics().get(metrics.metricName("records-lost-rate", METRIC_GROUP_NAME, tags)).metricValue();
         double recordsDelayedRate = (double) metrics.metrics().get(metrics.metricName("records-delayed-rate", METRIC_GROUP_NAME, tags)).metricValue();
 
-        if (new Double(recordsLostRate).isNaN())
+        if (Double.isNaN(recordsLostRate))
           recordsLostRate = 0;
-        if (new Double(recordsDelayedRate).isNaN())
+        if (Double.isNaN(recordsDelayedRate))
           recordsDelayedRate = 0;
 
         return recordsConsumedRate + recordsLostRate > 0
