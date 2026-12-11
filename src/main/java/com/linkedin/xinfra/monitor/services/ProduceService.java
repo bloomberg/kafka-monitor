@@ -127,6 +127,12 @@ public class ProduceService extends AbstractService {
   }
 
   private void initializeProducer(Map<String, Object> props) throws Exception {
+    Properties producerProps = producerProps(props);
+    _producer = (KMBaseProducer) Class.forName(_producerClassName).getConstructor(Properties.class).newInstance(producerProps);
+    LOG.info("{}/ProduceService is initialized.", _name);
+  }
+
+  Properties producerProps(Map<String, Object> props) {
     Properties producerProps = new Properties();
     // Assign default config. This has the lowest priority.
     producerProps.put(ProducerConfig.ACKS_CONFIG, "-1");
@@ -143,9 +149,7 @@ public class ProduceService extends AbstractService {
     producerProps.putAll(_producerPropsOverride);
     // Fill in the remaining keys, such as security settings, from the service config.
     Utils.putAllIfAbsent(producerProps, props);
-
-    _producer = (KMBaseProducer) Class.forName(_producerClassName).getConstructor(Properties.class).newInstance(producerProps);
-    LOG.info("{}/ProduceService is initialized.", _name);
+    return producerProps;
   }
 
   @Override

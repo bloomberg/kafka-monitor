@@ -77,9 +77,9 @@ public class ClientConfigTest {
     Map<String, Object> props = serviceProps();
     props.put(ProduceServiceConfig.PRODUCER_CLASS_CONFIG, CapturingProducer.class.getName());
 
-    new ProduceService(props, "client-config-test");
+    Properties producerProps = new ProduceService(props, "client-config-test").producerProps(props);
 
-    Assert.assertEquals(CapturingProducer.lastProps.get(SslConfigs.SSL_TRUSTSTORE_LOCATION_CONFIG), TRUSTSTORE);
+    Assert.assertEquals(producerProps.get(SslConfigs.SSL_TRUSTSTORE_LOCATION_CONFIG), TRUSTSTORE);
   }
 
   @Test
@@ -89,9 +89,9 @@ public class ClientConfigTest {
     props.put(ProduceServiceConfig.PRODUCER_PROPS_CONFIG,
         new HashMap<>(Collections.singletonMap(SslConfigs.SSL_TRUSTSTORE_LOCATION_CONFIG, OVERRIDE_TRUSTSTORE)));
 
-    new ProduceService(props, "client-config-test");
+    Properties producerProps = new ProduceService(props, "client-config-test").producerProps(props);
 
-    Assert.assertEquals(CapturingProducer.lastProps.get(SslConfigs.SSL_TRUSTSTORE_LOCATION_CONFIG),
+    Assert.assertEquals(producerProps.get(SslConfigs.SSL_TRUSTSTORE_LOCATION_CONFIG),
         OVERRIDE_TRUSTSTORE);
   }
 

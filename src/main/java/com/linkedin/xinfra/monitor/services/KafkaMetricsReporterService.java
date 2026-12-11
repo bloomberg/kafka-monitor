@@ -40,15 +40,16 @@ public class KafkaMetricsReporterService implements Service {
   private KafkaProducer<String, String> _producer;
   private final String _brokerList;
   private final String _topic;
+  private final Map<String, Object> _props;
   private final ObjectMapper _parser = new ObjectMapper();
 
   public KafkaMetricsReporterService(Map<String, Object> props, String name, AdminClient adminClient) throws Exception {
     _name = name;
+    _props = props;
     KafkaMetricsReporterServiceConfig config = new KafkaMetricsReporterServiceConfig(props);
     _metricsNames = config.getList(KafkaMetricsReporterServiceConfig.REPORT_METRICS_CONFIG);
     _reportIntervalSec = config.getInt(KafkaMetricsReporterServiceConfig.REPORT_INTERVAL_SEC_CONFIG);
     _brokerList = config.getString(KafkaMetricsReporterServiceConfig.BOOTSTRAP_SERVERS_CONFIG);
-    initializeProducer(props);
     _topic = config.getString(KafkaMetricsReporterServiceConfig.TOPIC_CONFIG);
     Integer rf = config.getInt(KafkaMetricsReporterServiceConfig.TOPIC_REPLICATION_FACTOR);
     Utils.createTopicIfNotExists(
@@ -67,7 +68,7 @@ public class KafkaMetricsReporterService implements Service {
       return;
     }
     _executor = Executors.newSingleThreadScheduledExecutor();
-    initializeProducer();
+    initializeProducer(_props);
     _executor.scheduleAtFixedRate(() -> {
       try {
         reportMetrics();
