@@ -22,10 +22,10 @@ public interface Service {
   String JMX_PREFIX = "kmf.services";
 
   /**
-   * The start logic must only execute once.  If an error occurs then the implementer of this class must assume that
-   * stop() will be called to clean up.  This method must be thread safe and must assume that stop() may be called
-   * concurrently. This can happen if the monitoring application's life cycle is being managed by a container.  Start
-   * will only be called once.
+   * Calling start() on a running service does nothing.  If an error occurs then the implementer of this class must
+   * assume that stop() will be called to clean up.  This method must be thread safe and must assume that stop() may be
+   * called concurrently. This can happen if the monitoring application's life cycle is being managed by a container.
+   * A service may be started again after stop(), so start() must acquire every resource that stop() releases.
    */
   void start();
 

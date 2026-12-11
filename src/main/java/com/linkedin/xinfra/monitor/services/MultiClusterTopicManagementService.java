@@ -84,7 +84,7 @@ public class MultiClusterTopicManagementService implements Service {
   private final Map<String, TopicManagementHelper> _topicManagementByCluster;
   private final int _rebalanceIntervalMs;
   private final long _preferredLeaderElectionIntervalMs;
-  private final ScheduledExecutorService _executor;
+  private volatile ScheduledExecutorService _executor;
 
   @SuppressWarnings("unchecked")
   public MultiClusterTopicManagementService(Map<String, Object> props, String serviceName) throws Exception {
@@ -98,8 +98,6 @@ public class MultiClusterTopicManagementService implements Service {
     _rebalanceIntervalMs = config.getInt(MultiClusterTopicManagementServiceConfig.REBALANCE_INTERVAL_MS_CONFIG);
     _preferredLeaderElectionIntervalMs =
         config.getLong(MultiClusterTopicManagementServiceConfig.PREFERRED_LEADER_ELECTION_CHECK_INTERVAL_MS_CONFIG);
-    _executor = Executors.newSingleThreadScheduledExecutor(
-      r -> new Thread(r, _serviceName + "-multi-cluster-topic-management-service"));
     _topicPartitionResult.complete(null);
   }
 
@@ -126,6 +124,8 @@ public class MultiClusterTopicManagementService implements Service {
   @Override
   public synchronized void start() {
     if (_isRunning.compareAndSet(false, true)) {
+      _executor = Executors.newSingleThreadScheduledExecutor(
+          r -> new Thread(r, _serviceName + "-multi-cluster-topic-management-service"));
       final long topicManagementProcedureInitialDelay = 0;
       _executor.scheduleWithFixedDelay(
               new TopicManagementRunnable(),
@@ -153,11 +153,15 @@ public class MultiClusterTopicManagementService implements Service {
 
   @Override
   public boolean isRunning() {
-    return _isRunning.get() && !_executor.isShutdown();
+    ScheduledExecutorService executor = _executor;
+    return _isRunning.get() && executor != null && !executor.isShutdown();
   }
 
   @Override
   public void awaitShutdown(long timeout, TimeUnit unit) {
+    if (_executor == null) {
+      return;
+    }
     try {
       _executor.awaitTermination(Integer.MAX_VALUE, TimeUnit.MILLISECONDS);
     } catch (InterruptedException e) {

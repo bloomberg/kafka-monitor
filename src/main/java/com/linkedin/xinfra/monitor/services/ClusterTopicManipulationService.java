@@ -56,7 +56,7 @@ public class ClusterTopicManipulationService implements Service {
   private static final Logger LOGGER = LoggerFactory.getLogger(ClusterTopicManipulationService.class);
   private final String _configDefinedServiceName;
   private final Duration _reportIntervalSecond;
-  private final ScheduledExecutorService _executor;
+  private volatile ScheduledExecutorService _executor;
   private final AdminClient _adminClient;
   private boolean _isOngoingTopicCreationDone;
   private boolean _isOngoingTopicDeletionDone;
@@ -75,7 +75,6 @@ public class ClusterTopicManipulationService implements Service {
     _isOngoingTopicCreationDone = true;
     _isOngoingTopicDeletionDone = true;
     _adminClient = adminClient;
-    _executor = Executors.newSingleThreadScheduledExecutor();
     _reportIntervalSecond = Duration.ofSeconds(1);
     _running = new AtomicBoolean(false);
     _configDefinedServiceName = name;
@@ -105,8 +104,9 @@ public class ClusterTopicManipulationService implements Service {
    * will only be called once.
    */
   @Override
-  public void start() {
+  public synchronized void start() {
     if (_running.compareAndSet(false, true)) {
+      _executor = Executors.newSingleThreadScheduledExecutor();
       LOGGER.info("ClusterTopicManipulationService started for {} - {}", _configDefinedServiceName,
           this.getClass().getCanonicalName());
       Runnable clusterTopicManipulationServiceRunnable = new ClusterTopicManipulationServiceRunnable();
@@ -337,7 +337,7 @@ public class ClusterTopicManipulationService implements Service {
    * Implementations must be non-blocking and should release the resources acquired by the service during start().
    */
   @Override
-  public void stop() {
+  public synchronized void stop() {
     if (_running.compareAndSet(true, false)) {
       _executor.shutdown();
     }
@@ -352,7 +352,8 @@ public class ClusterTopicManipulationService implements Service {
   @Override
   public boolean isRunning() {
 
-    return _running.get() && !_executor.isShutdown();
+    ScheduledExecutorService executor = _executor;
+    return _running.get() && executor != null && !executor.isShutdown();
   }
 
   /**
@@ -361,6 +362,9 @@ public class ClusterTopicManipulationService implements Service {
   @Override
   public void awaitShutdown(long timeout, TimeUnit timeUnit) {
 
+    if (_executor == null) {
+      return;
+    }
     try {
       _executor.awaitTermination(3, TimeUnit.MINUTES);
       LOGGER.info("{} shutdown completed", _configDefinedServiceName);

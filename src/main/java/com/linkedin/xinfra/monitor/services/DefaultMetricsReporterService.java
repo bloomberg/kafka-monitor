@@ -28,18 +28,21 @@ public class DefaultMetricsReporterService implements Service {
   private final String _name;
   private final List<String> _metricNames;
   private final int _reportIntervalSec;
-  private final ScheduledExecutorService _executor;
+  private volatile ScheduledExecutorService _executor;
 
   public DefaultMetricsReporterService(Map<String, Object> props, String name) {
     _name = name;
     DefaultMetricsReporterServiceConfig config = new DefaultMetricsReporterServiceConfig(props);
     _metricNames = config.getList(DefaultMetricsReporterServiceConfig.REPORT_METRICS_CONFIG);
     _reportIntervalSec = config.getInt(DefaultMetricsReporterServiceConfig.REPORT_INTERVAL_SEC_CONFIG);
-    _executor = Executors.newSingleThreadScheduledExecutor();
   }
 
   @Override
   public synchronized void start() {
+    if (isRunning()) {
+      return;
+    }
+    _executor = Executors.newSingleThreadScheduledExecutor();
     _executor.scheduleAtFixedRate(() -> {
       try {
         reportMetrics();
@@ -52,17 +55,24 @@ public class DefaultMetricsReporterService implements Service {
 
   @Override
   public synchronized void stop() {
+    if (!isRunning()) {
+      return;
+    }
     _executor.shutdown();
     LOG.info("{}/DefaultMetricsReporterService stopped.", _name);
   }
 
   @Override
   public boolean isRunning() {
-    return !_executor.isShutdown();
+    ScheduledExecutorService executor = _executor;
+    return executor != null && !executor.isShutdown();
   }
 
   @Override
   public void awaitShutdown(long timeout, TimeUnit unit) {
+    if (_executor == null) {
+      return;
+    }
     try {
       _executor.awaitTermination(Integer.MAX_VALUE, TimeUnit.MILLISECONDS);
     } catch (InterruptedException e) {

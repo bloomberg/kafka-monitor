@@ -54,6 +54,21 @@ public class XinfraMonitorTest {
   }
 
   @Test
+  public void restartTest() throws Exception {
+    XinfraMonitor xinfraMonitor = xinfraMonitor();
+
+    xinfraMonitor.start();
+    xinfraMonitor.stop();
+    xinfraMonitor.start();
+    org.testng.Assert.assertEquals(FakeService.START_COUNT.get(), 2);
+    org.testng.Assert.assertEquals(FakeService.STOP_COUNT.get(), 1);
+
+    xinfraMonitor.stop();
+    org.testng.Assert.assertEquals(FakeService.STOP_COUNT.get(), 2);
+    xinfraMonitor.awaitShutdown();
+  }
+
+  @Test
   public void awaitShutdownOtherThread() throws Exception {
     final XinfraMonitor xinfraMonitor = xinfraMonitor();
     final AtomicReference<Throwable> error = new AtomicReference<>();

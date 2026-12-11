@@ -10,12 +10,15 @@
 
 package com.linkedin.xinfra.monitor.services;
 
+import com.linkedin.xinfra.monitor.services.configs.MultiClusterTopicManagementServiceConfig;
 import com.linkedin.xinfra.monitor.topicfactory.TopicFactory;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.CreateTopicsResult;
 import org.apache.kafka.clients.admin.DescribeClusterResult;
@@ -76,6 +79,26 @@ public class MultiClusterTopicManagementServiceTest {
   @AfterMethod
   private void finishTest() {
     System.out.println("Finished " + this.getClass().getCanonicalName().toLowerCase() + ".");
+  }
+
+  @Test
+  public void restartTest() throws Exception {
+    Map<String, Object> props = new HashMap<>();
+    props.put(MultiClusterTopicManagementServiceConfig.TOPIC_CONFIG, SERVICE_TEST_TOPIC);
+    MultiClusterTopicManagementService service = new MultiClusterTopicManagementService(props, "restart-test");
+    Assert.assertFalse(service.isRunning());
+
+    service.start();
+    Assert.assertTrue(service.isRunning());
+    service.stop();
+    Assert.assertFalse(service.isRunning());
+    service.awaitShutdown(1, TimeUnit.SECONDS);
+
+    service.start();
+    Assert.assertTrue(service.isRunning());
+    service.stop();
+    service.awaitShutdown(1, TimeUnit.SECONDS);
+    Assert.assertFalse(service.isRunning());
   }
 
   @Test(invocationCount = 2)

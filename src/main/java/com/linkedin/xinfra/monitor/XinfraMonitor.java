@@ -47,7 +47,7 @@ public class XinfraMonitor {
   private final ConcurrentMap<String, App> _apps;
   private final ConcurrentMap<String, Service> _services;
   private final ConcurrentMap<String, Object> _offlineRunnables;
-  private final ScheduledExecutorService _executor;
+  private ScheduledExecutorService _executor;
   /** When true start has been called on this instance of Xinfra Monitor. */
   private final AtomicBoolean _isRunning = new AtomicBoolean(false);
 
@@ -85,7 +85,6 @@ public class XinfraMonitor {
         throw new IllegalArgumentException(className + " should implement either " + App.class.getSimpleName() + " or " + Service.class.getSimpleName());
       }
     }
-    _executor = Executors.newSingleThreadScheduledExecutor();
     _offlineRunnables = new ConcurrentHashMap<>();
     List<MetricsReporter> reporters = new ArrayList<>();
     reporters.add(new JmxReporter(XinfraMonitorConstants.JMX_PREFIX));
@@ -107,6 +106,7 @@ public class XinfraMonitor {
     if (!_isRunning.compareAndSet(false, true)) {
       return;
     }
+    _offlineRunnables.clear();
     for (Map.Entry<String, App> entry: _apps.entrySet()) {
       entry.getValue().start();
     }
@@ -117,6 +117,7 @@ public class XinfraMonitor {
     long initialDelaySecond = 5;
     long periodSecond = 5;
 
+    _executor = Executors.newSingleThreadScheduledExecutor();
     _executor.scheduleAtFixedRate(() -> {
       try {
         checkHealth();
