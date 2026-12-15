@@ -9,6 +9,15 @@ updates:
       - "dependencies"
     open-pull-requests-limit: 10
 
+  - package-ecosystem: "docker"
+    directory: "/docker"
+    schedule:
+      interval: "weekly"
+    rebase-strategy: "auto"
+    labels:
+      - "dependencies"
+    open-pull-requests-limit: 5
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
