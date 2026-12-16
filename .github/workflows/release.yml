@@ -77,7 +77,7 @@ jobs:
           name: jreleaser-logs
           path: out/jreleaser/
 
-  # Adds a signed SLSA provenance file (*.intoto.jsonl) to the GitHub release.
+  # Generates a signed SLSA provenance file (*.intoto.jsonl).
   # The SLSA generator must be referenced by tag, not by commit hash.
   provenance:
     needs: release
@@ -88,5 +88,26 @@ jobs:
     uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0
     with:
       base64-subjects: ${{ needs.release.outputs.hashes }}
-      upload-assets: true
-      upload-tag-name: ${{ needs.release.outputs.version }}
+      upload-assets: false
+
+  # Attaches the provenance to the draft release, then publishes it.
+  # With immutable releases on, all assets must be in place before publishing.
+  publish:
+    needs: [release, provenance]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.provenance.outputs.provenance-name }}
+
+      - name: Upload provenance and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.release.outputs.version }}
+          PROVENANCE: ${{ needs.provenance.outputs.provenance-name }}
+        run: |
+          gh release upload "$VERSION" "$PROVENANCE"
+          gh release edit "$VERSION" --draft=false --target "$GITHUB_SHA"
