@@ -12,6 +12,9 @@ project:
 release:
   github:
     overwrite: true
+    # Publish happens in release.yml after the SLSA provenance is attached.
+    # Immutable releases reject uploads once published.
+    draft: true
     tagName: "{{projectVersion}}"
     issues:
       enabled: false
